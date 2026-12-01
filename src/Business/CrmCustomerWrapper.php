@@ -114,6 +114,7 @@ class CrmCustomerWrapper
     }
 
     public function buildInvoice (T_CRM_Invoice $invoice) : string {
+        $invoice = self::normalizeInvoiceForBuild($invoice);
         $tentant = $this->config->getTenantById($this->customer->tenant_id);
 
         $invoiceDir = $this->customerDir->withRelativePath("inv_new")->assertDirectory(true);
@@ -138,6 +139,19 @@ class CrmCustomerWrapper
         return $pdfFile->getUri();
     }
 
+
+    private static function normalizeInvoiceForBuild(T_CRM_Invoice $invoice): T_CRM_Invoice
+    {
+        $invoice = clone $invoice;
+        foreach ($invoice->items as $key => $item) {
+            if ($item->vatCategory === 'S' && in_array($item->vat, [7, 19], true) && $item->vatExemptionReason === '') {
+                $invoice->items[$key] = clone $item;
+                $invoice->items[$key]->vatExemptionReason = false;
+            }
+        }
+
+        return $invoice;
+    }
 
     public function getInvoicePdfFile(string $invId) : PhoreFile {
         $invoiceDir = $this->customerDir->withRelativePath("inv_new")->assertDirectory(false);

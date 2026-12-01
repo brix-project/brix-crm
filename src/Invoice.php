@@ -56,6 +56,9 @@ class Invoice extends AbstractCrmBrixCommand
             Out::Table($invoice->items, false, ["title", "desc", "vat", "vatCategory", "unit_price_net", "quantity", "unitCode", "deliveryDate", "periodStart", "periodEnd"], $invoiceColumnRenderers);
             Out::TextInfo("Remarks der letzten Version:\n" . $formatOptionalText($invoice->notice));
             Out::TextInfo("Attachment der letzten Version:\n" . $formatOptionalText($invoice->attachment));
+            foreach ($invoiceCreator->takePendingQuestions() as $question) {
+                Out::TextWarning('KI-Rückfrage: ' . $question);
+            }
             $revisionInstruction = trim(In::AskMultiLine("Anpassung eingeben (Enter = OK, Shift+Enter/Ctrl+J = neue Zeile, leer = OK, reload = YAML neu laden, reset = Ausgangszustand)"));
             if ($revisionInstruction === "") {
                 $invoiceId = $invoiceCreator->commit();
@@ -86,26 +89,18 @@ class Invoice extends AbstractCrmBrixCommand
         Out::TextSuccess("Rechnung im Kunden angelegt: $invoiceId");
 
         if (In::AskBool("Build invoice?", true))
-            $this->build($cid, $invoiceId, true);
+            $this->build($cid, $invoiceId);
 
     }
 
 
-    public function build(string $cid, string $invId, bool $loop = false) {
+    public function build(string $cid, string $invId) {
 
-        do {
-            $customer = $this->customerManager->selectCustomer($cid);
-            $invoice = $customer->getInvoice($invId);
+        $customer = $this->customerManager->selectCustomer($cid);
+        $invoice = $customer->getInvoice($invId);
 
-            $file = $customer->buildInvoice($invoice);
-
-            Out::TextSuccess("Created invoice: $file");
-            if ($loop === true) {
-                if (In::AskBool("PDF created. Rebuild agein?", true) === false)
-                    break;
-
-            }
-        } while ($loop === true);
+        $file = $customer->buildInvoice($invoice);
+        Out::TextSuccess("Created invoice: $file");
 
         if (In::AskBool("Spool invoice?", true))
             $this->spool($cid, $invId, $file);

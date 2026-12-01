@@ -22,8 +22,6 @@ class CustomerManager
     public function createCustomer(T_CRM_Customer $customer)
     {
 
-        $customer->customerId = "K" . $this->brixEnv->getState("crm")->increment("customerId");
-
         if ($customer->customerSlug === null || $customer->customerSlug === "") {
             throw new \InvalidArgumentException("customerSlug must be set");
         }
@@ -35,6 +33,22 @@ class CustomerManager
         }
 
 
+        // Neue Kunden benötigen die strukturierte Rechnungsanschrift.
+        foreach (['name', 'street', 'zip', 'city'] as $field) {
+            if (trim($customer->$field ?? '') === '') {
+                throw new \InvalidArgumentException("Customer {$customer->customerSlug}: $field must be set.");
+            }
+        }
+        // Ältere Mailvorlagen verwenden weiterhin den Adressblock.
+        $customer->address = implode("\n", array_filter([
+            $customer->name,
+            $customer->addressExtra,
+            $customer->street,
+            $customer->zip . ' ' . $customer->city,
+            $customer->country,
+        ]));
+
+        $customer->customerId = "K" . $this->brixEnv->getState("crm")->increment("customerId");
         $customerDir = $this->customersDir->withRelativePath($customer->customerId . "-" . $customer->customerSlug)->assertDirectory(true);
 
         // Check if Template with tenant exisists
@@ -122,7 +136,7 @@ class CustomerManager
                 foreach ($customer as $field) {
                     if (is_array($field))
                         $field = implode(" ", $field);
-                    if (stripos($field, $filter) !== false) {
+                    if (stripos((string) $field, $filter) !== false) {
                         $match = true;
                         break;
                     }
@@ -225,12 +239,16 @@ class CustomerManager
                 $customer->customerSlug,
                 $customer->email,
                 $customer->address,
+                $customer->name,
+                $customer->street,
+                $customer->zip,
+                $customer->city,
                 $customer->info,
                 implode(" ", $customer->assets),
             ];
 
             foreach ($haystack as $field) {
-                if (stripos($field, $query) !== false) {
+                if (stripos((string) $field, $query) !== false) {
                     $lazyMatches[] = $customer;
                     break;
                 }
@@ -243,7 +261,7 @@ class CustomerManager
             throw new \InvalidArgumentException("No customer found for search '$query'");
 
         if (count($customers) > 1) {
-            Out::Table($customers, false, ["customerId", "customerSlug", "email", "address"]);
+            Out::Table($customers, false, ["customerId", "customerSlug", "email", "name", "street", "zip", "city"]);
             $customerId = In::AskLine("Mehrere Treffer. Kundennummer aus Tabelle eingeben (leer = abbrechen): ");
             if (trim($customerId) === "")
                 throw new \InvalidArgumentException("Customer selection aborted");

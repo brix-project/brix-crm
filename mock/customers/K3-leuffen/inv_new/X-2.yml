@@ -1,10 +1,18 @@
 ---
+# Fiktive Beispielrechnung, keine echte Abrechnung.
 invoiceId: X-2
-invoiceDate: "2023-11-09"
+invoiceDate: "09.11.2023"
 payMethod: Rechnung
+dueDate: "+7 days"
 refNo: ~
 notice: ~
-items: []
+items:
+  - title: Monatliche Betreuung
+    desc: Technische Pflege der Website
+    vat: 19
+    unit_price_net: 49.90
+    quantity: 1
+    unitCode: MON
 net_invoice: true
 attachment: ""
 ...

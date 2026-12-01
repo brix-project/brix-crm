@@ -1,9 +1,9 @@
 # Kickstart container config file - see https://nfra.infracamp.org
 # Run kickstart.sh to start a development-container for this project
 version: 1
-from: "ghcr.io/nfra-project/kickstart-flavor-php:8.1"
+from: "ghcr.io/nfra-project/kickstart-flavor-php:unstable"
 
-packages: [php8.1-curl, php8.1-http, php8.1-raphf]
+packages: [php-curl, php-http, php-raphf, php-xml, php-mbstring]
 
 command:
   build:

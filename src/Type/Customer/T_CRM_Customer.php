@@ -37,13 +37,6 @@ class T_CRM_Customer extends T_Customer
     public string $mobile = "";
 
     /**
-     * The E-Mail Address
-     *
-     * @var string
-     */
-    public string $email = "";
-
-    /**
      * The CC E-Mail Address
      *
      * @var string|null
@@ -65,4 +58,31 @@ class T_CRM_Customer extends T_Customer
      * @var string[]
      */
     public array $assets = [];
+
+    /**
+     * Erlaubt das Laden alter CRM-Kunden, ohne fehlende Rechnungsanschriften
+     * aus dem Freitext zu erraten. Für neue Kunden und beim Rechnungsbau
+     * bleiben die strukturierten Pflichtfelder verbindlich.
+     *
+     * @param array $input Unveränderte Kundenstammdaten aus YAML.
+     * @return array Daten mit leeren Platzhaltern für fehlende Pflichtfelder.
+     * @see T_Customer
+     * Beispiel: Ein alter Kunde ohne zip erhält zip = '' bis zur Migration.
+     */
+    public function __hydrate(array $input): array
+    {
+        foreach (['name', 'street', 'zip', 'city'] as $field) {
+            $input[$field] ??= '';
+        }
+
+        // Historisch war eine leere E-Mail zulässig; die neue API verwendet null.
+        if (($input['email'] ?? null) === '') {
+            $input['email'] = null;
+        }
+        if (($input['vatNumber'] ?? null) === '') {
+            $input['vatNumber'] = null;
+        }
+
+        return $input;
+    }
 }

@@ -31,7 +31,7 @@ class Invoice extends AbstractCrmBrixCommand
         $invoiceCreator = $customer->createAiInvoiceCreator($originalInvoice);
         $invoice = $invoiceCreator->createDraft();
         $invoiceColumnRenderers = [
-            "quantity" => static fn(mixed $value, array $row): string => (string) round((float)$value),
+            "quantity" => static fn(mixed $value, array $row): string => (string) (float) $value,
         ];
         $formatOptionalText = static fn(?string $text): string => $text === null || trim($text) === ""
             ? "(leer)"
@@ -48,12 +48,12 @@ class Invoice extends AbstractCrmBrixCommand
 
         do {
             Out::TextInfo("Rechnungsposten der originalen Version:");
-            Out::Table($originalInvoice->items, false, ["title", "desc", "vat", "unit_price_net", "quantity"], $invoiceColumnRenderers);
+            Out::Table($originalInvoice->items, false, ["title", "desc", "vat", "unit_price_net", "quantity", "unitCode", "deliveryDate", "periodStart", "periodEnd"], $invoiceColumnRenderers);
             Out::TextInfo("Remarks der originalen Version:\n" . $formatOptionalText($originalInvoice->notice));
             Out::TextInfo("Attachment der originalen Version:\n" . $formatOptionalText($originalInvoice->attachment));
 
             Out::TextInfo("Rechnungsposten der überarbeiteten Version:");
-            Out::Table($invoice->items, false, ["title", "desc", "vat", "unit_price_net", "quantity"], $invoiceColumnRenderers);
+            Out::Table($invoice->items, false, ["title", "desc", "vat", "unit_price_net", "quantity", "unitCode", "deliveryDate", "periodStart", "periodEnd"], $invoiceColumnRenderers);
             Out::TextInfo("Remarks der letzten Version:\n" . $formatOptionalText($invoice->notice));
             Out::TextInfo("Attachment der letzten Version:\n" . $formatOptionalText($invoice->attachment));
             $revisionInstruction = trim(In::AskMultiLine("Anpassung eingeben (Enter = OK, Shift+Enter/Ctrl+J = neue Zeile, leer = OK, reload = YAML neu laden, reset = Ausgangszustand)"));

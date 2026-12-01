@@ -133,7 +133,8 @@ class CrmCustomerWrapper
             $invoice
         );
         $pdfFile = $invFile->getDirname()->withFileName("Rechnung_" . $this->customer->tenant_id . "_" . $invoice->invoiceId . ".pdf");
-        $iv->generate($pdfFile);
+        // Fertige Rechnungen werden als Hybrid-PDF mit eingebetteter CII-XML erzeugt.
+        $iv->generate($pdfFile, format: 'zugferd');
         return $pdfFile->getUri();
     }
 

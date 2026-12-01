@@ -1,6 +1,11 @@
 ---
 customerId: K3
-email: ""
+email: ~
+name: Matthias Leuffen
+street: Mathildenstr 9-11
+zip: "45130"
+city: Essen
+country: DE
 address: |-
   Matthias Leuffen
   Mathildenstr 9-11

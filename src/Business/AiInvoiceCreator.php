@@ -38,6 +38,13 @@ class AiInvoiceCreator
         $this->initialInvoice = clone $this->originalInvoice;
         $this->initialInvoice->invoiceId = "";
         $this->initialInvoice->invoiceDate = date("d.m.Y");
+
+        // Ein absolutes Zahlungsziel der Vorgängerrechnung gilt nicht
+        // automatisch für die neue Rechnung. Verwende dann die Vorlage.
+        if (!str_starts_with($this->initialInvoice->dueDate, '+')
+            && $this->templateInvoice->dueDate !== '') {
+            $this->initialInvoice->dueDate = $this->templateInvoice->dueDate;
+        }
     }
 
     /**
@@ -78,7 +85,7 @@ class AiInvoiceCreator
         $currentDraft = $this->getDraft();
         $prompts = [
             // Bei jedem Lauf gesetzt: Legt fest, welche Quelle beim ersten bzw. bei späteren Läufen die Basis ist.
-            new SystemPrompt("Create the revised invoice items. If currentInvoiceDraft contains an invoice, use it as the base from the previous run. If currentInvoiceDraft is empty, this is the first run: create a follow-up invoice from originalInvoice and use customerInvoiceTemplate as the template. Apply userRevisionInstruction when it is provided. Always follow invoiceSkill. Do not change invoiceId or invoiceDate."),
+            new SystemPrompt("Create the revised invoice items. If currentInvoiceDraft contains an invoice, use it as the base from the previous run. If currentInvoiceDraft is empty, this is the first run: create a follow-up invoice from originalInvoice and use customerInvoiceTemplate as the template. Apply userRevisionInstruction when it is provided. Always follow invoiceSkill. Do not change invoiceId or invoiceDate. Use net unit prices with at most two decimals, supported unit codes and positive quantities with at most two decimals. For service dates use deliveryDate (DD.MM.YYYY or MM.YYYY) or both periodStart and periodEnd, never both forms at the same level. Position dates override invoice dates. For follow-up invoices verify the actual new service period; do not silently reuse expired periods or invent dates. A missing period defaults to the previous calendar month, only use this default when it matches the service. Preserve the agreed payment terms unless the user or invoiceSkill requests a change."),
         ];
 
         if ($instruction !== null) {
@@ -107,7 +114,7 @@ class AiInvoiceCreator
         ];
 
         $columnRenderers = [
-            "quantity" => static fn(mixed $value, array $row): string => (string) round((float)$value),
+            "quantity" => static fn(mixed $value, array $row): string => (string) (float) $value,
         ];
         $baseInvoice = $currentDraft ?? $this->initialInvoice;
         $draft = \phore_ai_struct($prompts, T_CRM_Invoice::class, ["model" => "gpt-6.1-sol"]);
@@ -123,7 +130,7 @@ class AiInvoiceCreator
         $draft = $this->writeDraft($draft);
 
         Out::TextSuccess("Überarbeitete Rechnungsposten:");
-        Out::Table($draft->items, false, ["title", "desc", "vat", "unit_price_net", "quantity"], $columnRenderers);
+        Out::Table($draft->items, false, ["title", "desc", "vat", "unit_price_net", "quantity", "unitCode", "deliveryDate", "periodStart", "periodEnd"], $columnRenderers);
         Out::TextSuccess("Remarks der aktuellen Version:\n" . ($draft->notice === null || trim($draft->notice) === "" ? "(leer)" : $draft->notice));
 
         return $draft;
@@ -174,7 +181,6 @@ class AiInvoiceCreator
     private function writeDraft(T_CRM_Invoice $invoice): T_CRM_Invoice
     {
         $invoice->invoiceId = "";
-        $this->getDraftFile()->set_yaml(phore_dehydrate($invoice));
 
         $tenant = $this->config->getTenantById($this->customer->tenant_id);
         $layout = $this->brixEnv->rootDir
@@ -185,12 +191,21 @@ class AiInvoiceCreator
             throw new \UnexpectedValueException("Invalid invoice layout: " . $tenant->invoice_layout);
         }
 
+        // Die Library verlangt für das Rendering eine Dokumentnummer.
+        // Der Platzhalter existiert ausschließlich im Vorschauobjekt.
+        $preview = clone $invoice;
+        $preview->invoiceId = 'ENTWURF';
+        $preview->notice = "ENTWURF – keine Rechnung.\n" . ($invoice->notice ?? '');
+
         $facet = new InvoiceFacet(
             $layout,
             $this->customer,
-            $invoice,
+            $preview,
         );
-        $facet->generate($this->getPreviewPdfFile());
+        // Erst nach erfolgreichem Rendering den neuen Entwurf speichern.
+        $pdf = $facet->generate(format: 'pdf');
+        $this->getDraftFile()->set_yaml(phore_dehydrate($invoice));
+        $this->getPreviewPdfFile()->set_contents($pdf);
 
         return $invoice;
     }

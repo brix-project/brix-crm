@@ -23,31 +23,8 @@ class CustomerManager
     public function createCustomer(T_CRM_Customer $customer)
     {
 
-        if ($customer->customerSlug === null || $customer->customerSlug === "") {
-            throw new \InvalidArgumentException("customerSlug must be set");
-        }
-        if ($customer->tenant_id === null || $customer->tenant_id === "") {
-            throw new \InvalidArgumentException("tenant_id must be set");
-        }
-        if ($customer->email === null || $customer->email === "") {
-            throw new \InvalidArgumentException("email must be set");
-        }
-
-
-        // Neue Kunden benötigen die strukturierte Rechnungsanschrift.
-        foreach (['name', 'street', 'zip', 'city'] as $field) {
-            if (trim($customer->$field ?? '') === '') {
-                throw new \InvalidArgumentException("Customer {$customer->customerSlug}: $field must be set.");
-            }
-        }
-        // Ältere Mailvorlagen verwenden weiterhin den Adressblock.
-        $customer->address = implode("\n", array_filter([
-            $customer->name,
-            $customer->addressExtra,
-            $customer->street,
-            $customer->zip . ' ' . $customer->city,
-            $customer->country,
-        ]));
+        $customer->validate(true);
+        $customer->address = null;
 
         $customer->customerId = "K" . $this->brixEnv->getState("crm")->increment("customerId");
         $customerDir = $this->customersDir->withRelativePath($customer->customerId . "-" . $customer->customerSlug)->assertDirectory(true);
@@ -58,7 +35,7 @@ class CustomerManager
             $templateDir->assertDirectory()->copyTo($customerDir);
         }
 
-        $customerFile = $customerDir->withFileName("customer.yml")->set_yaml((array)$customer);
+        $customerFile = $customerDir->withFileName("customer.yml")->set_yaml($customer->toStorageData());
     }
 
 
@@ -86,7 +63,7 @@ class CustomerManager
                     if (In::AskBool("Kennung auf {$matches[1]} und {$matches[2]} korrigieren?", false)) {
                         $customer->customerId = $matches[1];
                         $customer->customerSlug = $matches[2];
-                        $customerFile->set_yaml(phore_dehydrate($customer));
+                        $customerFile->set_yaml($customer->toStorageData());
                     }
                 }
             } catch (\Exception $error) {

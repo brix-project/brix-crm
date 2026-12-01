@@ -27,7 +27,9 @@ Vor der ersten Rechnungserzeugung die echten Stammdaten ergänzen:
   `city`, `country` (DE); optional `addressExtra`, `vatNumber`,
   `buyerReference`. Der interaktive Customer-Upgrader ergänzt fehlende
   Felder nach ausdrücklicher Freigabe (siehe unten). Der bisherige Freitext
-  `address` kann als Quelle dienen, ersetzt aber keine strukturierte Anschrift.
+  `address` dient nur als Migrationsquelle. Neue Kundendateien speichern
+  ausschließlich die strukturierte Anschrift. Ein vorhandener Adressblock
+  wird beim bestätigten Upgrade entfernt; Anzeigen berechnen ihn bei Bedarf.
 - In Rechnung und Rechnungsvorlage: gültiges Zahlungsziel
   (`dueDate: "+7 days"` oder ein tatsächliches Datum im Format
   DD.MM.YYYY), mindestens eine Position mit Nettopreis und Menge.
@@ -54,8 +56,10 @@ werden fehlende Felder angezeigt. Erst nach Zustimmung werden die Daten
 dieses Kunden an die KI übergeben. Die ursprünglichen Daten und der
 vollständige Vorschlag werden angezeigt. Nur fehlende bzw. leere
 Pflichtfelder und erkannte alte Leerwerte werden ergänzt; bestehende
-Werte bleiben unverändert. Unbekannte Pflichtangaben müssen tatsächlich
-ergänzt werden. Erst nach einer zweiten Bestätigung wird die Kundendatei
+Werte bleiben unverändert. Der alte `address`-Block entfällt nach Zustimmung.
+Sind die strukturierten Angaben bereits vollständig, wird die Entfernung
+von `address` ohne KI-Aufruf als eigener bestätigungspflichtiger Vorschlag
+angezeigt. Unbekannte Pflichtangaben müssen tatsächlich ergänzt werden. Erst nach einer zweiten Bestätigung wird die Kundendatei
 gespeichert. Bei Ablehnung findet keine Speicherung statt. Außerhalb der
 CLI muss ein nötiges Upgrade vorab interaktiv durchgeführt werden.
 

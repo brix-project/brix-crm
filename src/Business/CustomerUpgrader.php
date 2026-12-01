@@ -3,7 +3,6 @@
 namespace Brix\CRM\Business;
 
 use Brix\CRM\Type\Customer\T_CRM_Customer;
-use DateTimeImmutable;
 use InvalidArgumentException;
 use Phore\AiHarness\AiContext;
 use Phore\AiHarness\PromptType\DeveloperPrompt;
@@ -19,12 +18,11 @@ use RuntimeException;
 /** Interaktiver, ausschließlich auf customer.yml beschränkter Schema-Upgrader. */
 final class CustomerUpgrader
 {
-    private const REQUIRED_TEXT = ['customerId', 'customerSlug', 'tenant_id', 'name', 'street', 'zip', 'city'];
-
     /**
      * Lädt den YAML-Datensatz vor der typisierten Hydration. Fehlen Felder,
      * wird nach Zustimmung ein KI-Vorschlag erzeugt und erst nach weiterer
-     * Bestätigung gespeichert. Vorhandene Werte werden nicht überschrieben.
+     * Bestätigung gespeichert. Vorhandene strukturierte Werte bleiben erhalten;
+     * der abgelöste Adressblock wird nach Bestätigung entfernt.
      *
      * @param PhoreFile $file Die customer.yml des betroffenen Kunden.
      * @return T_CRM_Customer|null Null, wenn der Benutzer das Upgrade ablehnt.
@@ -42,13 +40,29 @@ final class CustomerUpgrader
 
         // Neue Felder werden auch dann erkannt, wenn der Typ einen Default hat.
         $missing = $this->missingFields($original);
-        if ($missing === []) {
+        $hasLegacyAddress = array_key_exists('address', $original);
+        if ($missing === [] && !$hasLegacyAddress) {
             return $this->hydrate($original);
         }
         if (PHP_SAPI !== 'cli') {
             throw new RuntimeException('Run customer fix interactively to upgrade ' . $file->getUri());
         }
         Out::TextWarning('Kundendaten-Upgrade: ' . $file->getUri());
+
+        // Ist die strukturierte Anschrift vollständig, wird keine KI benötigt.
+        if ($missing === []) {
+            $candidate = $original;
+            unset($candidate['address']);
+            $customer = $this->hydrate($candidate);
+            $this->showProposal($original, $candidate);
+            if (!In::AskBool('Alten Adressblock entfernen und Kundendaten speichern?', false)) {
+                return null;
+            }
+            $this->storeProposal($file, $original, $candidate);
+
+            return $customer;
+        }
+
         Out::TextInfo('Fehlende oder leere Pflichtfelder: ' . implode(', ', array_keys($missing)));
         if (!In::AskBool('Fehlende Kundendaten mit KI ermitteln?', false)) {
             return null;
@@ -62,6 +76,7 @@ final class CustomerUpgrader
                     'Propose missing customer master data only from the provided source or explicit operator corrections. '
                     . 'Never invent legal names, addresses, identifiers, email, tax IDs, contractual remarks or termination dates. '
                     . 'Use the customer directory name only as evidence for customerId and customerSlug. '
+                    . 'Use the legacy address only as a source for the structured address; do not generate a legacy address block. '
                     . 'Use the documented default for optional unknown fields (including empty remarks and null discontinuedBy). '
                     . 'If a required value cannot be determined, return an empty string instead of guessing. '
                     . 'Normalize a legacy blank email or VAT number to null, and use DD.MM.YYYY for known termination dates. '
@@ -85,9 +100,9 @@ final class CustomerUpgrader
                 }
             }
 
-            // Anzeige vor jeder Speicherung, inklusive bereits vorhandener Daten.
-            Out::TextInfo("Original:\n" . json_encode($original, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
-            Out::TextInfo("Ermittelte Version:\n" . json_encode($candidate, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
+            // Die bestätigte strukturierte Adresse ersetzt den alten Freitext.
+            unset($candidate['address']);
+            $this->showProposal($original, $candidate);
             try {
                 if ($this->missingFields($candidate) !== []) {
                     throw new InvalidArgumentException('Noch nicht alle fehlenden Kundendaten sind vorhanden.');
@@ -106,11 +121,7 @@ final class CustomerUpgrader
             if (!In::AskBool('Diese Kundendaten übernehmen und speichern?', false)) {
                 return null;
             }
-            if ($file->get_yaml() !== $original) {
-                throw new RuntimeException('Customer data changed during upgrade: ' . $file->getUri());
-            }
-            $file->set_yaml($candidate);
-            Out::TextSuccess('Kundendaten aktualisiert: ' . $file->getUri());
+            $this->storeProposal($file, $original, $candidate);
 
             return $customer;
         }
@@ -139,11 +150,13 @@ final class CustomerUpgrader
                 continue;
             }
             $name = $property->getName();
+            if ($name === 'address') {
+                continue;
+            }
             if (!array_key_exists($name, $data)
-                || (in_array($name, self::REQUIRED_TEXT, true) && trim((string) ($data[$name] ?? '')) === '')
+                || (in_array($name, T_CRM_Customer::REQUIRED_TEXT, true) && trim((string) ($data[$name] ?? '')) === '')
                 || ($name === 'remarks' && $data[$name] === null)
-                || (in_array($name, ['email', 'vatNumber'], true) && $data[$name] === '')
-                || ($name === 'country' && trim((string) ($data[$name] ?? '')) === '')) {
+                || (in_array($name, ['email', 'vatNumber'], true) && $data[$name] === '')) {
                 $missing[$name] = $property->getDocComment() ?: (string) $property->getType();
             }
         }
@@ -153,22 +166,25 @@ final class CustomerUpgrader
 
     private function hydrate(array $data): T_CRM_Customer
     {
+        unset($data['address']);
         $customer = phore_hydrate($data, T_CRM_Customer::class);
-        foreach (self::REQUIRED_TEXT as $field) {
-            if (trim((string) $customer->$field) === '') {
-                throw new InvalidArgumentException("Required customer field $field is missing.");
-            }
-        }
-        if ($customer->country === 'DE' && preg_match('/^\d{5}$/D', $customer->zip) !== 1) {
-            throw new InvalidArgumentException('Customer zip must contain five digits for DE.');
-        }
-        if ($customer->discontinuedBy !== null) {
-            $date = DateTimeImmutable::createFromFormat('!d.m.Y', $customer->discontinuedBy);
-            if ($date === false || $date->format('d.m.Y') !== $customer->discontinuedBy) {
-                throw new InvalidArgumentException('Customer discontinuedBy must be null or a valid DD.MM.YYYY date.');
-            }
-        }
+        $customer->validate();
 
         return $customer;
+    }
+
+    private function showProposal(array $original, array $candidate): void
+    {
+        Out::TextInfo("Original:\n" . json_encode($original, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
+        Out::TextInfo("Ermittelte Version:\n" . json_encode($candidate, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
+    }
+
+    private function storeProposal(PhoreFile $file, array $original, array $candidate): void
+    {
+        if ($file->get_yaml() !== $original) {
+            throw new RuntimeException('Customer data changed during upgrade: ' . $file->getUri());
+        }
+        $file->set_yaml($candidate);
+        Out::TextSuccess('Kundendaten aktualisiert: ' . $file->getUri());
     }
 }

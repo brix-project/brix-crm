@@ -63,7 +63,7 @@ class CustomerCreateAction extends AbstractBrokerAction
         $newContextId = $input->customerId . "-" . strtolower($input->customerSlug);
         $newSubscriptionId = strtolower($input->customerSlug . "-" . $input->customerId);
 
-        $broker->getContextStorageDriver()->createContext($newContextId, "$input->address");
+        $broker->getContextStorageDriver()->createContext($newContextId, $input->getAddressBlock());
         $broker->switchContext($newContextId);
 
 

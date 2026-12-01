@@ -60,29 +60,25 @@ class T_CRM_Customer extends T_Customer
     public array $assets = [];
 
     /**
-     * Erlaubt das Laden alter CRM-Kunden, ohne fehlende Rechnungsanschriften
-     * aus dem Freitext zu erraten. Für neue Kunden und beim Rechnungsbau
-     * bleiben die strukturierten Pflichtfelder verbindlich.
+     * Interne Kundenhinweise für die Rechnungserstellung, UTF-8-Klartext,
+     * ggf. mehrzeilig. Standard leer. Nicht als Rechnungsanmerkung oder
+     * XML-Inhalt übernehmen; die KI muss die Bedeutung für die konkrete
+     * Rechnung mit dem Benutzer klären.
+     * Beispiel: Hosting nicht erneut berechnen, Rücksprache mit Buchhaltung.
      *
-     * @param array $input Unveränderte Kundenstammdaten aus YAML.
-     * @return array Daten mit leeren Platzhaltern für fehlende Pflichtfelder.
-     * @see T_Customer
-     * Beispiel: Ein alter Kunde ohne zip erhält zip = '' bis zur Migration.
+     * @var string
      */
-    public function __hydrate(array $input): array
-    {
-        foreach (['name', 'street', 'zip', 'city'] as $field) {
-            $input[$field] ??= '';
-        }
+    public string $remarks = "";
 
-        // Historisch war eine leere E-Mail zulässig; die neue API verwendet null.
-        if (($input['email'] ?? null) === '') {
-            $input['email'] = null;
-        }
-        if (($input['vatNumber'] ?? null) === '') {
-            $input['vatNumber'] = null;
-        }
-
-        return $input;
-    }
+    /**
+     * Optionales Datum der wirksamen Beendigung des Kundenvertrags im
+     * Format DD.MM.YYYY (z. B. 31.12.2026), einschließlich dieses Tages.
+     * Standard null = kein bekanntes Kündigungsdatum. Nicht das Datum
+     * der Kündigungserklärung. Auch bei einer Schlussrechnung oder
+     * Rechnungsstellung für frühere Leistungen muss die KI bei einem
+     * gesetzten Datum ausdrücklich rückfragen; keine automatische Sperre.
+     *
+     * @var string|null
+     */
+    public ?string $discontinuedBy = null;
 }

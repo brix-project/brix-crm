@@ -25,8 +25,9 @@ Vor der ersten Rechnungserzeugung die echten Stammdaten ergänzen:
   `bankAccountHolder`, `sellerContact`, `sellerPhone`, `sellerEmail`.
 - In jeder `customer.yml`: `name`, `street`, `zip` (als String),
   `city`, `country` (DE); optional `addressExtra`, `vatNumber`,
-  `buyerReference`. Der bisherige Freitext `address` bleibt für
-  bestehende Mailvorlagen erhalten. Er ersetzt keine strukturierten Daten.
+  `buyerReference`. Der interaktive Customer-Upgrader ergänzt fehlende
+  Felder nach ausdrücklicher Freigabe (siehe unten). Der bisherige Freitext
+  `address` kann als Quelle dienen, ersetzt aber keine strukturierte Anschrift.
 - In Rechnung und Rechnungsvorlage: gültiges Zahlungsziel
   (`dueDate: "+7 days"` oder ein tatsächliches Datum im Format
   DD.MM.YYYY), mindestens eine Position mit Nettopreis und Menge.
@@ -35,14 +36,51 @@ Vor der ersten Rechnungserzeugung die echten Stammdaten ergänzen:
 - Leere Nummern und Ausstellungsdaten in Vorlagen sind zulässig; das CRM
   vergibt diese beim Erstellen. Beim Laden werden eindeutige alte
   Datumsformate YYYY-MM-DD und relative Ziele wie +7days normalisiert.
-  Fehlende Anschriften oder Zahlungsziele in Altdateien werden nicht
-  automatisch aus Freitext oder durch erfundene Werte ersetzt.
+  Fehlende Zahlungsziele werden nicht automatisch durch erfundene Werte
+  ersetzt. Der Customer-Upgrader verändert keine Rechnungs- oder Layoutdateien.
 
 Alle Pflichtfelder, Formate und Standardwerte sind in den PHPDocs der
 [Rechnungstypen](https://github.com/lack-project/lack-invoice/tree/main/src/Type)
 beschrieben. Nicht unterstützte Geschäftsvorfälle wie Reverse Charge
 oder steuerbefreite Leistungen dürfen nicht als regulär steuerpflichtige
 Rechnungen umgedeutet werden.
+
+### Kundendaten-Upgrade und interne Rechnungshinweise
+
+Der Customer-Upgrader prüft die tatsächlichen Schlüssel in `customer.yml`
+gegen den aktuellen Customer-Typ, bevor die Daten typisiert geladen werden.
+Beim Auswählen eines Kunden bzw. über den vorhandenen Befehl `customer fix`
+werden fehlende Felder angezeigt. Erst nach Zustimmung werden die Daten
+dieses Kunden an die KI übergeben. Die ursprünglichen Daten und der
+vollständige Vorschlag werden angezeigt. Nur fehlende bzw. leere
+Pflichtfelder und erkannte alte Leerwerte werden ergänzt; bestehende
+Werte bleiben unverändert. Unbekannte Pflichtangaben müssen tatsächlich
+ergänzt werden. Erst nach einer zweiten Bestätigung wird die Kundendatei
+gespeichert. Bei Ablehnung findet keine Speicherung statt. Außerhalb der
+CLI muss ein nötiges Upgrade vorab interaktiv durchgeführt werden.
+
+Neue Kundenfelder:
+
+```yaml
+remarks: ""
+discontinuedBy: null
+```
+
+`remarks` enthält interne Hinweise zur Rechnungserstellung.
+`discontinuedBy` bezeichnet das wirksame Vertragsende im Format
+DD.MM.YYYY (z. B. "31.12.2026"); null bedeutet kein bekanntes
+Kündigungsdatum. Beide Felder werden als interne Daten an den
+AI Invoice Generator übergeben, nicht ungefragt auf die Rechnung kopiert.
+Bei gesetztem Kündigungsdatum oder nicht leeren Hinweisen fragt die KI
+nach, ob die konkrete Rechnung trotzdem erstellt werden soll. Vor der
+Nummernvergabe ist dann eine ausdrückliche Bestätigung notwendig.
+
+Revisionen desselben Entwurfs setzen die AI-Conversation über die
+Response-ID des Phore AI Harness fort. `reload` übernimmt den aktuellen
+YAML-Stand, ohne die Unterhaltung zu verwerfen; `reset` setzt Entwurf und
+Conversation zurück. Ein neuer Aufruf zur Rechnungserstellung startet
+einen neuen, kundenbezogenen Conversation-Kontext. Es wird keine
+Conversation-ID dauerhaft in Kundendaten oder Rechnungen gespeichert.
 
 ### Leistungszeiträume und Fonts
 

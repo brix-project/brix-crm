@@ -11,6 +11,7 @@ use http\Exception\InvalidArgumentException;
 use Phore\Cli\Input\In;
 use Phore\Cli\Output\Out;
 use Phore\FileSystem\PhoreDirectory;
+use Phore\FileSystem\PhoreFile;
 
 class CustomerManager
 {
@@ -62,81 +63,59 @@ class CustomerManager
 
 
 
-    public function repairCustomers() {
+    public function repairCustomers()
+    {
+        $upgrader = new CustomerUpgrader();
         foreach ($this->customersDir->assertDirectory()->genWalk() as $dir) {
-            $customerFile = $dir->getFilename();
-            if ( ! preg_match("/^(K[0-9]+)-(.*)$/", $customerFile, $matches)) {
-                throw new \InvalidArgumentException("cannot parse customer slug of path: '$customerFile'");
-            }
-            $customerId = $matches[1];
-            $customerSlug = $matches[2];
-
-            echo "\nChecking $customerId...";
-
-            $customerFile = $dir->withFileName("customer.yml");
-            if ( ! $customerFile->isFile())
+            $customerFile = $dir->withFileName('customer.yml');
+            if (!$customerFile->isFile()) {
                 continue;
-
+            }
             try {
-                $customer = $customerFile->get_yaml(T_CRM_Customer::class);
-                if ($customer->customerId !== $customerId) {
-                    echo "Fixing customerId from '{$customer->customerId}' to '$customerId'...";
-                    $customer->customerId = $customerId;
-                    $customerFile->set_yaml((array)$customer);
-                }
-                if ($customer->customerSlug !== $customerSlug) {
-                    echo "Fixing customerSlug from '{$customer->customerSlug}' to '$customerSlug'...";
-                    $customer->customerSlug = $customerSlug;
-                    $customerFile->set_yaml((array)$customer);
-                }
-                if (empty($customer->email))
-                    echo " - email missing";
-                if (empty($customer->tenant_id))
-                    echo " - tenant_id missing";
-                echo "OK";
-            } catch (\Exception $e) {
-                echo "Error: " . $e->getMessage();
-                $customer = new T_CRM_Customer();
-                foreach ($data = $customerFile->get_yaml() as $key => $value) {
-                    $customer->$key = $value;
-                }
-
-                $customer->customerId = $customerId;
-                $customer->customerSlug = $customerSlug;
-                if (In::AskBool("Fix?", false)) {
-                    $customerFile->set_yaml((array)$customer);
-                    echo "FIXED!";
+                $customer = $upgrader->upgrade($customerFile);
+                if ($customer === null) {
                     continue;
                 }
-                continue;
+
+                // Die bestehende Verzeichnisprüfung bleibt getrennt vom Schema-Upgrade.
+                if (!preg_match('/^(K[0-9]+)-(.*)$/D', $dir->getFilename(), $matches)) {
+                    throw new \InvalidArgumentException('Cannot parse customer directory: ' . $dir->getUri());
+                }
+                if ($customer->customerId !== $matches[1] || $customer->customerSlug !== $matches[2]) {
+                    Out::TextWarning("Kundenkennung im YAML stimmt nicht mit {$dir->getFilename()} überein.");
+                    if (In::AskBool("Kennung auf {$matches[1]} und {$matches[2]} korrigieren?", false)) {
+                        $customer->customerId = $matches[1];
+                        $customer->customerSlug = $matches[2];
+                        $customerFile->set_yaml(phore_dehydrate($customer));
+                    }
+                }
+            } catch (\Exception $error) {
+                Out::TextWarning('Customer fix failed for ' . $customerFile->getUri() . ': ' . $error->getMessage());
             }
         }
     }
-
 
     /**
      * @param string $filter
      * @return T_CRM_Customer[]
      */
-    public function listCustomers(string $filter = "*") {
+    public function listCustomers(string $filter = "*")
+    {
         $customers = [];
+        $upgrader = new CustomerUpgrader();
         foreach ($this->customersDir->assertDirectory()->genWalk() as $dir) {
-
-            $customerFile = $dir->withFileName("customer.yml");
-            if ( ! $customerFile->isFile())
+            $customerFile = $dir->withFileName('customer.yml');
+            if (!$customerFile->isFile()) {
                 continue;
+            }
 
-
-            $customer = $customerFile->get_yaml(T_CRM_Customer::class);
-
-
-
-            if ($filter !== "*") {
+            // Erst ungefilterte YAML-Daten durchsuchen, dann nur Treffer upgraden.
+            $data = $customerFile->get_yaml();
+            if ($filter !== '*') {
                 $match = false;
-                foreach ($customer as $field) {
-                    if (is_array($field))
-                        $field = implode(" ", $field);
-                    if (stripos((string) $field, $filter) !== false) {
+                foreach ($data as $field) {
+                    $text = is_array($field) ? implode(' ', $field) : (string) $field;
+                    if (stripos($text, $filter) !== false) {
                         $match = true;
                         break;
                     }
@@ -145,13 +124,14 @@ class CustomerManager
                     continue;
                 }
             }
-
-            $customers[] = $customer;
+            $customer = $upgrader->upgrade($customerFile);
+            if ($customer !== null) {
+                $customers[] = $customer;
+            }
         }
+
         return $customers;
     }
-
-
 
     public function getCustomerByInvoiceId(string $invoiceId) : CrmCustomerWrapper {
         foreach ($this->customersDir->assertDirectory()->genWalk() as $dir) {
@@ -163,7 +143,7 @@ class CustomerManager
             $invFile = $dir->withRelativePath("inv_new/" . $invoiceId . ".yml");
             if ( ! $invFile->isFile())
                 continue;
-            $customer = $customerFile->get_yaml(T_CRM_Customer::class);
+            $customer = (new CustomerUpgrader())->load($customerFile);
 
             return new CrmCustomerWrapper($customer, $this->brixEnv, $this->config, $this->customersDir->withRelativePath($customer->customerId . "-" . $customer->customerSlug)->assertDirectory(false));
 
@@ -184,95 +164,97 @@ class CustomerManager
     }
 
 
-    public function selectCustomer(string $customerId) : CrmCustomerWrapper {
-        $customers = [];
+    public function selectCustomer(string $customerId): CrmCustomerWrapper
+    {
+        $matches = [];
         foreach ($this->customersDir->assertDirectory()->genWalk() as $dir) {
-
-            $customerFile = $dir->withFileName("customer.yml");
-            if ( ! $customerFile->isFile())
+            $file = $dir->withFileName('customer.yml');
+            if (!$file->isFile()) {
                 continue;
-
-            $customer = $customerFile->get_yaml(T_CRM_Customer::class);
-            assert($customer instanceof T_CRM_Customer);
-
-            if ($customer->customerId !== $customerId)
-                continue;
-
-            $customers[] = $customer;
+            }
+            $data = $file->get_yaml();
+            if (($data['customerId'] ?? null) === $customerId) {
+                $matches[] = $file;
+            }
         }
-        if (count($customers) > 1)
-            throw new \InvalidArgumentException("Multiple customers found for id '$customerId'");
-        if (count($customers) === 0)
-            throw new \InvalidArgumentException("No customer found for id '$customerId'");
-        return new CrmCustomerWrapper($customers[0], $this->brixEnv, $this->config, $this->customersDir->withRelativePath($customers[0]->customerId . "-" . $customers[0]->customerSlug)->assertDirectory(false));
+        if (count($matches) !== 1) {
+            throw new \InvalidArgumentException(count($matches) === 0
+                ? "No customer found for id '$customerId'"
+                : "Multiple customers found for id '$customerId'");
+        }
+
+        return $this->loadCustomer($matches[0]);
     }
 
-    public function selectCustomerLazy(string $query, bool $confirmSingleMatch = true) : CrmCustomerWrapper {
+    public function selectCustomerLazy(string $query, bool $confirmSingleMatch = true): CrmCustomerWrapper
+    {
         $query = trim($query);
-        if ($query === "")
-            throw new \InvalidArgumentException("Customer search must not be empty");
-
+        if ($query === '') {
+            throw new \InvalidArgumentException('Customer search must not be empty');
+        }
         $queryLower = strtolower($query);
-        $normalizedQuery = preg_match("/^\\d+$/", $query) ? "k" . $queryLower : $queryLower;
+        $normalizedQuery = ctype_digit($query) ? 'k' . $queryLower : $queryLower;
         $exactMatches = [];
         $lazyMatches = [];
 
+        // Suchen ist keine Zustimmung, Kundendaten an die KI zu senden.
         foreach ($this->customersDir->assertDirectory()->genWalk() as $dir) {
-
-            $customerFile = $dir->withFileName("customer.yml");
-            if ( ! $customerFile->isFile())
-                continue;
-
-            $customer = $customerFile->get_yaml(T_CRM_Customer::class);
-            assert($customer instanceof T_CRM_Customer);
-
-            $customerIdLower = strtolower((string)$customer->customerId);
-            $customerSlugLower = strtolower($customer->customerSlug);
-
-            if ($customerIdLower === $queryLower || $customerIdLower === $normalizedQuery || $customerSlugLower === $queryLower) {
-                $exactMatches[] = $customer;
+            $file = $dir->withFileName('customer.yml');
+            if (!$file->isFile()) {
                 continue;
             }
-
-            $haystack = [
-                (string)$customer->customerId,
-                $customer->customerSlug,
-                $customer->email,
-                $customer->address,
-                $customer->name,
-                $customer->street,
-                $customer->zip,
-                $customer->city,
-                $customer->info,
-                implode(" ", $customer->assets),
-            ];
-
-            foreach ($haystack as $field) {
-                if (stripos((string) $field, $query) !== false) {
-                    $lazyMatches[] = $customer;
+            $data = $file->get_yaml();
+            $id = strtolower((string) ($data['customerId'] ?? ''));
+            $slug = strtolower((string) ($data['customerSlug'] ?? ''));
+            $entry = ['file' => $file, 'data' => $data];
+            if ($id === $queryLower || $id === $normalizedQuery || $slug === $queryLower) {
+                $exactMatches[] = $entry;
+                continue;
+            }
+            foreach (['customerId', 'customerSlug', 'email', 'address', 'name', 'street', 'zip', 'city', 'info', 'assets', 'remarks'] as $field) {
+                $value = $data[$field] ?? '';
+                $text = is_array($value) ? implode(' ', $value) : (string) $value;
+                if (stripos($text, $query) !== false) {
+                    $lazyMatches[] = $entry;
                     break;
                 }
             }
         }
 
-        $customers = count($exactMatches) > 0 ? $exactMatches : $lazyMatches;
-
-        if (count($customers) === 0)
+        $matches = $exactMatches !== [] ? $exactMatches : $lazyMatches;
+        if ($matches === []) {
             throw new \InvalidArgumentException("No customer found for search '$query'");
-
-        if (count($customers) > 1) {
-            Out::Table($customers, false, ["customerId", "customerSlug", "email", "name", "street", "zip", "city"]);
-            $customerId = In::AskLine("Mehrere Treffer. Kundennummer aus Tabelle eingeben (leer = abbrechen): ");
-            if (trim($customerId) === "")
-                throw new \InvalidArgumentException("Customer selection aborted");
-            return $this->selectCustomerLazy($customerId, $confirmSingleMatch);
+        }
+        if (count($matches) > 1) {
+            // Nummerierte Auswahl funktioniert auch für noch nicht migrierte Kunden.
+            foreach ($matches as $index => $match) {
+                $data = $match['data'];
+                Out::TextInfo(($index + 1) . ': ' . ($data['customerId'] ?? '?') . ' '
+                    . ($data['customerSlug'] ?? '') . ' ' . ($data['name'] ?? $data['address'] ?? ''));
+            }
+            $selection = trim(In::AskLine('Mehrere Treffer. Nummer aus Liste eingeben (leer = abbrechen): '));
+            if (!ctype_digit($selection) || !isset($matches[(int) $selection - 1])) {
+                throw new \InvalidArgumentException('Customer selection aborted');
+            }
+            $match = $matches[(int) $selection - 1];
+        } else {
+            $match = $matches[0];
+        }
+        $data = $match['data'];
+        if ($confirmSingleMatch && !In::AskBool(
+            'Rechnung fuer Kunde ' . ($data['customerId'] ?? '?') . ' (' . ($data['customerSlug'] ?? '') . ') erstellen?',
+            true,
+        )) {
+            throw new \InvalidArgumentException('Customer selection aborted');
         }
 
-        $customer = $customers[0];
-        if ($confirmSingleMatch && ! In::AskBool("Rechnung fuer Kunde {$customer->customerId} ({$customer->customerSlug}) erstellen?", true))
-            throw new \InvalidArgumentException("Customer selection aborted");
-
-        return new CrmCustomerWrapper($customer, $this->brixEnv, $this->config, $this->customersDir->withRelativePath($customer->customerId . "-" . $customer->customerSlug)->assertDirectory(false));
+        return $this->loadCustomer($match['file']);
     }
 
+    private function loadCustomer(PhoreFile $file): CrmCustomerWrapper
+    {
+        $customer = (new CustomerUpgrader())->load($file);
+
+        return new CrmCustomerWrapper($customer, $this->brixEnv, $this->config, $file->getDirname()->asDirectory());
+    }
 }

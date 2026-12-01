@@ -57,8 +57,17 @@ class Invoice extends AbstractCrmBrixCommand
             Out::TextInfo("Remarks der letzten Version:\n" . $formatOptionalText($invoice->notice));
             Out::TextInfo("Attachment der letzten Version:\n" . $formatOptionalText($invoice->attachment));
             $revisionInstruction = trim(In::AskMultiLine("Anpassung eingeben (Enter = OK, Shift+Enter/Ctrl+J = neue Zeile, leer = OK, reload = YAML neu laden, reset = Ausgangszustand)"));
-            if ($revisionInstruction === "")
-                break;
+            if ($revisionInstruction === "") {
+                $invoiceId = $invoiceCreator->commit();
+                if ($invoiceId !== null) {
+                    break;
+                }
+                if (!In::AskBool('Freigabe abgelehnt. Rechnungsentwurf weiterbearbeiten?', true)) {
+                    Out::TextWarning('Rechnung nicht angelegt. Keine Rechnungsnummer vergeben.');
+                    return;
+                }
+                continue;
+            }
             if (in_array(strtolower($revisionInstruction), ["reload", "neu laden", "neuladen"], true)) {
                 $invoice = $invoiceCreator->reload();
                 Out::TextSuccess("Rechnungsentwurf aus YAML neu geladen und PDF aktualisiert.");
@@ -74,7 +83,6 @@ class Invoice extends AbstractCrmBrixCommand
             Out::TextSuccess("Rechnungsentwurf und PDF überarbeitet.");
         } while (true);
 
-        $invoiceId = $invoiceCreator->commit();
         Out::TextSuccess("Rechnung im Kunden angelegt: $invoiceId");
 
         if (In::AskBool("Build invoice?", true))

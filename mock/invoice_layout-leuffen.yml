@@ -1,11 +1,15 @@
+# Fiktive Demo-Stammdaten; nicht für produktive Rechnungen verwenden.
 logoUrl: ./leu-logo.png
-footer1: |
-  Matthias Leuffen
-  Mathildenstr. 123
-  D-45130 Essen
-  +49 (0) 201 / 123456677
-
-footer2: "\n\nUSt-IdNr: XXXX"
-
-footer3: "Sparkasse Neuss\n IBAN: DExXXXx\nBIC: WELADEDNXXX"
-windowAddress: "Matthias Leuffen - Mathildenstr. 123 - D-45130 Essen"
+sellerName: Muster Medien GmbH
+sellerStreet: Medienstraße 1
+sellerZip: "12345"
+sellerCity: Musterstadt
+sellerCountry: DE
+sellerVatNumber: DE123456789
+sellerContact: Buchhaltung
+sellerPhone: "+49 123 456789"
+sellerEmail: billing@example.com
+iban: DE02120300000000202051
+bic: BYLADEM1001
+footer3: Musterbank
+exclamationText: Bitte geben Sie bei Zahlungen und Rückfragen die Rechnungsnummer an.

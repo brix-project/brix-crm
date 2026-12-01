@@ -51,7 +51,7 @@ class CustomerContextImportAction extends AbstractBrixCrmAction
         $newSubscriptionId = $customer->customerSlug . "-" . strtolower($customer->customerId);
 
 
-        $broker->getContextStorageDriver()->createContext($newContextId, $customer->email. " " . $customer->address);
+        $broker->getContextStorageDriver()->createContext($newContextId, $customer->email . " " . $customer->getAddressBlock());
         $broker->switchContext($newContextId);
         $broker->selectContextId($newContextId);
 

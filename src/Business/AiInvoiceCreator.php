@@ -110,7 +110,7 @@ class AiInvoiceCreator
             "quantity" => static fn(mixed $value, array $row): string => (string) round((float)$value),
         ];
         $baseInvoice = $currentDraft ?? $this->initialInvoice;
-        $draft = \phore_ai_struct($prompts, T_CRM_Invoice::class, ["model" => "gpt-6.1"]);
+        $draft = \phore_ai_struct($prompts, T_CRM_Invoice::class, ["model" => "gpt-6.1-sol"]);
         $draft->invoiceId = "";
         $draft->invoiceDate = $baseInvoice->invoiceDate;
 

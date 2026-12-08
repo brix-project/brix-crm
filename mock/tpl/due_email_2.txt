@@ -1,0 +1,21 @@
+---
+To: "{{customer.email}}"
+Subject: "2. Mahnung – Rechnung {{invoice.invoiceId}}"
+---
+
+{{customer.salutation}},
+
+trotz unserer Mahnung vom {{previousReminderDate}} sind zur Rechnung
+{{invoice.invoiceId}} noch {{amount}} EUR offen.
+
+Bitte überweisen Sie den Betrag bis zum {{paymentDeadline}}.
+
+Andernfalls machen wir von unserem Recht Gebrauch, unsere Leistungen
+bis zum vollständigen Ausgleich der Forderung einzustellen, und leiten
+das gerichtliche Mahnverfahren ein.
+
+Sollten Sie bereits gezahlt haben, betrachten Sie diese Mahnung als
+gegenstandslos.
+
+Mit freundlichen Grüßen
+Ihr Rechnungsservice

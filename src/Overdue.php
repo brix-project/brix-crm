@@ -17,6 +17,13 @@ class Overdue extends AbstractCrmBrixCommand
         return new OverdueManager($this->brixEnv, $this->config, $this->customerManager->customersDir);
     }
 
+   /** Importiert einen vollständigen Brix-Tax-Export aller offenen Rechnungen. */
+   public function import(string $file): void
+   {
+       $count = $this->getManager()->importOpenInvoices($file);
+       Out::TextSuccess("Imported $count open CRM invoices from $file.");
+   }
+
    public function listOverdue() {
        $manager = $this->getManager();
        $data = $manager->listOverdueEntries();

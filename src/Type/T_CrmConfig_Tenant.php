@@ -27,4 +27,10 @@ class T_CrmConfig_Tenant
 
     public string $due_reminder_email_tpl = "tpl/due_email_1.txt";
 
+    public string $due_reminder_email_tpl_2 = "tpl/due_email_2.txt";
+
+    public int $due_reminder_days_1 = 14;
+
+    public int $due_reminder_days_2 = 7;
+
 }

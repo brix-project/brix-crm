@@ -115,3 +115,60 @@ enthalten. Vor dem produktiven Einsatz zusätzlich gegen die
 ZUGFeRD-Geschäftsregeln und PDF/A validieren. Eine automatische
 Migration oder Neuausgabe bestehender produktiver Rechnungen ist nicht
 Teil dieser Integration.
+
+
+## Mahnwesen
+
+Vor jedem Mahnlauf einen aktuellen, vollständigen, ungefilterten
+Brix-Tax-Export `open_invoices.csv` (alle Jahre, EUR) importieren:
+
+```bash
+brix tax export_open_invoices
+brix overdue import --file open_invoices.csv
+brix overdue listOverdue
+brix overdue send --invId X-12345
+brix overdue sendAll
+```
+
+Der Pfad beim Import ist der tatsächlich exportierte bzw. kopierte
+Dateipfad. Der Import gleicht Rechnungen anhand von `Invoice Id` mit
+den CRM-Rechnungen ab. Fremde Rechnungen werden übersprungen.
+Die bestehende `crm_overdue.csv` speichert weiterhin die Mahnhistorie.
+`totalAmount` bleibt der ursprüngliche Rechnungsbetrag; `overdueAmount`
+übernimmt den Restbetrag aus `Open`, sobald das Fälligkeitsdatum
+überschritten ist. Nicht mehr enthaltene Rechnungen gelten als erledigt
+(`isPaid` bedeutet hier auch Storno oder Ausbuchung, nicht zwingend
+Bankzahlung). Ein Export mit nur Header schließt alle bisherigen offenen
+Einträge; niemals gefilterte oder unvollständige Dateien importieren.
+Fehlerhafte Header, doppelte IDs, ungültige Beträge und Datumswerte
+brechen vor dem Speichern ab. Nicht parallel importieren und mahnen.
+
+Mahnstufe 0 = noch keine Mahnung, 1 = erste Mahnung im Mailspool
+erzeugt, 2 = zweite Mahnung im Mailspool erzeugt. Erst nach Ablauf der
+ersten Zahlungsfrist wird Stufe 2 erzeugt. Danach erfolgt die Eskalation
+manuell. Historische Mahndaten ohne Stufe werden als Stufe 1 behandelt;
+eine fehlende Frist wird aus dem letzten Mahndatum und der ersten
+Tenant-Frist berechnet. Die Stufe wird nach erfolgreichem Spooling
+gespeichert, nicht erst nach SMTP-Versand. Vor Versand aktuelle
+Zahlungen, Mailspool und rechtliche Voraussetzungen prüfen.
+
+Tenant-Konfiguration (Defaults):
+
+```yaml
+due_reminder_email_tpl: tpl/due_email_1.txt
+due_reminder_email_tpl_2: tpl/due_email_2.txt
+due_reminder_days_1: 14
+due_reminder_days_2: 7
+```
+
+Die bestehende erste Vorlage bleibt konfigurierbar. `amount` enthält
+jetzt den Restbetrag (deutsch formatiert), nicht den ursprünglichen
+Rechnungsbetrag. Weitere Variablen: `invoice`, `customer`, `totalAmount`,
+`overdueAmount`, `previousReminderDate`, `paymentDeadline`,
+`reminderLevel`. Die zweite Beispielvorlage
+`mock/tpl/due_email_2.txt` in den produktiven Tenant-Templatepfad
+übernehmen und Absender/Grußformel anpassen. Beide Vorlagen müssen
+die richtige Empfängeradresse und je Stufe einen eindeutigen Betreff
+enthalten. Die Originalrechnung wird als PDF angehängt.
+
+Regressionstest (ohne SMTP): `php tests/OverdueManagerTest.php`.
